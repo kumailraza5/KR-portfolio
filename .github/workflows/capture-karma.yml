@@ -1,0 +1,58 @@
+name: Capture Karma Kreations portfolio screenshot
+on:
+  push:
+    paths:
+      - '.github/workflows/capture-karma.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install screenshot browser driver
+        run: python -m pip install playwright
+      - name: Capture current website screenshot
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True, executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+              page = browser.new_page(viewport={'width': 1440, 'height': 1000}, device_scale_factor=1)
+              page.goto('https://karmakreationsbynitu.com/', wait_until='domcontentloaded', timeout=60000)
+              page.wait_for_timeout(9000)
+              for selector in ['button:has-text("Continue browsing")', 'button[aria-label="Close"]', 'button:has-text("Close")']:
+                  try:
+                      loc = page.locator(selector).first
+                      if loc.is_visible(timeout=1000):
+                          loc.click(timeout=2000)
+                  except Exception:
+                      pass
+              page.wait_for_timeout(2000)
+              Path('public').mkdir(exist_ok=True)
+              page.screenshot(path='public/karma-kreations.png', animations='disabled', full_page=False)
+              browser.close()
+          PY
+      - name: Update portfolio image reference
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('src/App.tsx')
+          old='https://s.wordpress.com/mshots/v1/https%3A%2F%2Fkarmakreationsbynitu.com%2F?w=1200'
+          s=p.read_text()
+          if old not in s:
+              raise SystemExit('Expected original image URL is not present, refusing unrelated edit')
+          p.write_text(s.replace(old,'/karma-kreations.png'))
+          PY
+      - name: Commit captured screenshot and corrected path
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/karma-kreations.png src/App.tsx
+          git commit -m "Fix Karma Kreations preview with captured website screenshot"
+          git push
